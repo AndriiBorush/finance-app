@@ -86,8 +86,12 @@ header{display:flex;justify-content:flex-end;padding:calc(env(safe-area-inset-to
 small,.muted{color:var(--muted);font-size:13px;display:block}
 .balance b{font-size:32px;display:block;margin-top:4px;font-variant-numeric:tabular-nums}
 .row2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
-.row2 .card{margin:0;text-align:center}
+.row2 .card{margin:0;text-align:center;display:flex;flex-direction:column;justify-content:center}
 .row2 b{font-size:20px;font-variant-numeric:tabular-nums}
+.row2 .credit{margin-top:10px;padding-top:8px;border-top:1px solid var(--line)}
+.row2 .credit b{font-size:17px;color:#ffb454}
+.credit-card{text-align:center}
+.credit-card b{display:block;font-size:24px;color:#ffb454;margin:4px 0 2px;font-variant-numeric:tabular-nums}
 .pos{color:var(--green)} .neg{color:var(--red)}
 h3{font-size:13px;color:var(--muted);margin:18px 4px 8px;font-weight:600;text-transform:uppercase;letter-spacing:.04em}
 .day{display:flex;justify-content:space-between;margin:14px 4px 6px;color:var(--muted);font-size:14px}
@@ -297,7 +301,7 @@ main{padding-top:calc(env(safe-area-inset-top,0px) + 56px) !important}
 </div>
 
 <script>
-const APP_VERSION = '1.33 · 04.11.2026';
+const APP_VERSION = '1.34 · 26.11.2026';
 const MONTHS = ['Январь','Февраль','Март','Апрель','Май','Июнь','Июль','Август','Сентябрь','Октябрь','Ноябрь','Декабрь'];
 const MONTHS_GEN = ['января','февраля','марта','апреля','мая','июня','июля','августа','сентября','октября','ноября','декабря'];
 const pad = n => String(n).padStart(2,'0');
@@ -799,6 +803,11 @@ function periodBlock(short = false){
 
 /* ---------- Экраны ---------- */
 function sumUsd(list, type){ return list.filter(o => o.type === type).reduce((a,o) => a + o.usd, 0); }
+/* Траты на кредит: расходы с тегом, в названии которого есть «кредит» */
+function isCreditOp(o){
+  const t = o.type === 'expense' && tagOf(o.tagId);
+  return !!t && /кредит/i.test(t.name);
+}
 function opRow(o){
   const c = catOf(o.catId);
   const t = tagOf(o.tagId);
@@ -817,12 +826,13 @@ function homeView(list){
   const exp = sumUsd(list, 'expense');
   const bal = inc - exp;
   const top = catRows(list, 'expense', false, true);
+  const cred = list.filter(isCreditOp).reduce((a,o) => a + o.usd, 0);
   return `${periodBlock(true)}
     <div class="home-body${st.slideDir ? ' from-' + st.slideDir : ''}">
     <div class="card center balance"><small>Баланс</small><b class="${bal < 0 ? 'neg' : ''}">${bal < 0 ? '−' : ''}${usd0(Math.abs(bal))}</b></div>
     <div class="row2">
       <div class="card"><small>Доходы</small><b class="pos">${usd0(inc)}</b></div>
-      <div class="card"><small>Расходы</small><b class="neg">${usd0(exp)}</b></div>
+      <div class="card"><small>Расходы</small><b class="neg">${usd0(exp - cred)}</b>${cred > 0 ? `<div class="credit"><small>Кредит</small><b>${usd0(cred)}</b></div>` : ''}</div>
     </div>
     <h3 class="center">На что ушло</h3>
     <div>${top.html}</div>
@@ -1025,9 +1035,12 @@ function repCal(list){
 function reportsView(listAll){
   let list = st.tagF.length ? listAll.filter(o => o.tagId && st.tagF.includes(o.tagId)) : listAll;
   if (st.repCatF.length) list = list.filter(o => o.type !== st.repType || st.repCatF.includes(o.catId));
-  const rows = catRows(list, st.repType, true);
+  const credOps = list.filter(isCreditOp);
+  const cred = credOps.reduce((a,o) => a + o.usd, 0);
+  const rows = catRows(list.filter(o => !isCreditOp(o)), st.repType, true);
   const inc = sumUsd(list, 'income');
-  const exp = sumUsd(list, 'expense');
+  const exp = sumUsd(list, 'expense') - cred;
+  const credCard = st.repType === 'expense' && cred > 0 ? `<div class="card credit-card"><small>Погашение кредита — не входит в расходы</small><b>${usd(cred)}</b><small>${credOps.length} ${credOps.length === 1 ? 'перевод' : credOps.length < 5 ? 'перевода' : 'переводов'}</small></div>` : '';
   const seg = (v, l) => `<button data-act="repType" data-v="${v}" aria-pressed="${st.repType === v}">${l}</button>`;
   const fbtn = (act, label, n) => `<button class="fbtn" data-act="${act}" aria-pressed="${n > 0}">${label}${n ? ` <i>${n}</i>` : ' <small>▾</small>'}</button>`;
   const month = st.mode === 'month';
@@ -1039,6 +1052,7 @@ function reportsView(listAll){
       ${month ? '<button class="fbtn" data-act="openBudgets">Бюджеты</button>' : ''}
     </div>
     <div class="card donut-card">${donut(rows.data, rows.total)}<small class="center">${st.repType === 'expense' ? 'Всего расходов' : 'Всего доходов'}${st.tagF.length || st.repCatF.length ? ' по фильтру' : ''}</small></div>
+    ${credCard}
     <h3>По категориям</h3>
     ${rows.html}
     <h3>Экспорт</h3>
@@ -1046,7 +1060,7 @@ function reportsView(listAll){
       <button class="op" data-act="exportPdf"><span class="op-main"><b>Скачать PDF</b><small>Презентация: итоги, на что ушло, выводы. Период выбираете сами</small></span></button>
       <button class="op" data-act="exportXlsx"><span class="op-main"><b>Скачать Excel (.xlsx)</b><small>Все операции таблицей, удобно для нейросети и своих расчётов</small></span></button>
     </div>
-    <p class="muted center" style="font-size:13px">Доходов за период: ${usd(inc)} · Расходов: ${usd(exp)}</p>`;
+    <p class="muted center" style="font-size:13px">Доходов за период: ${usd(inc)} · Расходов: ${usd(exp)}${cred > 0 ? ` · Кредит: ${usd(cred)}` : ''}</p>`;
 }
 
 function chartSVG(){
