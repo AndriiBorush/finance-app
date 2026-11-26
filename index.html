@@ -91,6 +91,14 @@ small,.muted{color:var(--muted);font-size:13px;display:block}
 .row2 .credit{margin-top:10px;padding-top:8px;border-top:1px solid var(--line)}
 .row2 .credit b{font-size:17px;color:#ffb454}
 .credit-card{text-align:center}
+.mchart svg{width:100%;height:auto;display:block}
+.mchart svg text{font-size:10px;fill:var(--muted)}
+.mchart svg text.dlab{fill:#ffb454;font-size:9.5px;font-weight:600}
+.mlegend{display:flex;flex-wrap:wrap;gap:6px 14px;justify-content:center;margin-top:8px;font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}
+.mlegend span{display:inline-flex;align-items:center;gap:5px}
+.mlegend i{width:10px;height:10px;border-radius:3px;display:inline-block}
+.mlegend i.dash{height:0;width:14px;border-top:2px dashed #ffb454;border-radius:0}
+.rcal-grid em.crd{color:#ffb454}
 .debt-card{display:block;width:100%;text-align:center;margin-top:12px}
 .debt-card b{display:block;font-size:24px;color:#ffb454;margin:4px 0 2px;font-variant-numeric:tabular-nums}
 .debt-card.add{color:var(--accent);font-weight:600;padding:12px}
@@ -231,7 +239,7 @@ h3{font-size:13px;color:var(--muted);margin:18px 4px 8px;font-weight:600;text-tr
 .rcal-grid .dnum{font-size:14px}
 .rcal-grid button.today{box-shadow:inset 0 0 0 1.5px var(--accent);background:rgba(108,140,255,.14)}
 .rcal-grid button.today .dnum{color:var(--accent);font-weight:700}
-.rcal-grid em{font-style:normal;font-size:10.5px;line-height:1.1}
+.rcal-grid em{font-style:normal;font-size:10px;line-height:1.1;white-space:nowrap;letter-spacing:-.02em}
 .rcal-grid em.neg{color:var(--red)}
 .rcal-grid em.pos{color:var(--green)}
 .rcal-grid button[aria-current="true"] em{color:var(--on-accent)}
@@ -304,7 +312,7 @@ main{padding-top:calc(env(safe-area-inset-top,0px) + 56px) !important}
 </div>
 
 <script>
-const APP_VERSION = '1.36 · 26.11.2026';
+const APP_VERSION = '1.37 · 26.11.2026';
 const MONTHS = ['Январь','Февраль','Март','Апрель','Май','Июнь','Июль','Август','Сентябрь','Октябрь','Ноябрь','Декабрь'];
 const MONTHS_GEN = ['января','февраля','марта','апреля','мая','июня','июля','августа','сентября','октября','ноября','декабря'];
 const pad = n => String(n).padStart(2,'0');
@@ -832,12 +840,59 @@ function drawDebt(){
     <div class="brow"><span>Сколько должны сейчас, $</span><input id="f-debt" type="text" inputmode="decimal" value="${st.debt ? Math.max(0, Math.round(debtLeft().left)) : ''}" placeholder="0" aria-label="Сумма долга"></div>
     <p class="sub">Посмотрите сумму в приложении банка и впишите. Переводы с тегом «Кредит», которые добавите после этого, вычтутся сами. Когда Дарина что-то потратит или погасит — просто впишите новую сумму.</p>
     <div class="chips">${st.debt ? '<button class="chip" data-act="clearDebt">Долг закрыт — убрать карточку</button>' : '<button class="chip" data-act="clearDebt">Не показывать на главной</button>'}</div>
-    <p class="sub">Убранную карточку можно вернуть в настройках: «Долг по кредиту».</p>`);
+    <p class="sub">Убранную карточку можно вернуть в настройках: «Долг по кредиту».</p>
+    ${(st.debtLog || []).length ? `<div class="chips"><button class="chip" data-act="clearDebtLog">Стереть историю долга (${st.debtLog.length})</button></div><p class="sub">История — точки на графике «По месяцам» в Отчётах. За один день сохраняется только последняя вписанная сумма.</p>` : ''}`);
+}
+/* Долг на конец дня end: последняя вписанная сумма до этой даты минус погашения после неё */
+function debtAt(end){
+  const log = (st.debtLog || []).filter(e => e.date <= end);
+  if (!log.length) return null;
+  const e = log[log.length - 1];
+  return e.amount - OPS.filter(o => isCreditOp(o) && typeof o.id === 'number' && o.id > e.afterId && o.date <= end).reduce((a,o) => a + o.usd, 0);
+}
+/* «По месяцам»: доходы, расходы (без кредита), погашение кредита и линия долга */
+function monthsChart(){
+  let keys = [];
+  if (st.mode === 'year') { for (let m = 1; m <= 12; m++) keys.push(`${st.year}-${pad(m)}`); }
+  else {
+    const ref = st.mode === 'month' ? st.month : st.mode === 'day' ? st.date.slice(0,7) : todayISO().slice(0,7);
+    const [ry, rm] = ref.split('-').map(Number);
+    for (let k = 5; k >= 0; k--) { const t = new Date(ry, rm - 1 - k, 1); keys.push(`${t.getFullYear()}-${pad(t.getMonth() + 1)}`); }
+  }
+  const data = keys.map(k => {
+    const l = OPS.filter(o => o.date.startsWith(k));
+    const pay = l.filter(isCreditOp).reduce((a,o) => a + o.usd, 0);
+    const [y, m] = k.split('-').map(Number);
+    const end = `${k}-${pad(new Date(y, m, 0).getDate())}`;
+    return {k, inc: sumUsd(l, 'income'), exp: sumUsd(l, 'expense') - pay, pay, debt: end <= todayISO() || k === todayISO().slice(0,7) ? debtAt(end > todayISO() ? todayISO() : end) : null};
+  });
+  if (!data.some(d => d.inc || d.exp || d.pay || d.debt != null)) return '';
+  const max = Math.max(1, ...data.map(d => Math.max(d.inc, d.exp, d.pay, d.debt || 0)));
+  const W = 340, H = 150, gw = W / keys.length, bw = Math.min(14, gw * 0.24);
+  const y = v => H - v / max * (H - 20);
+  const bars = data.map((d, i) => {
+    const x0 = i * gw + gw / 2 - bw * 1.5 - 2;
+    const b = (v, j, c) => v ? `<rect x="${(x0 + j * (bw + 2)).toFixed(1)}" y="${y(v).toFixed(1)}" width="${bw.toFixed(1)}" height="${(H - y(v)).toFixed(1)}" rx="3" fill="${c}"/>` : '';
+    return b(d.inc, 0, 'var(--green)') + b(d.exp, 1, 'var(--red)') + b(d.pay, 2, '#ffb454') +
+      `<text x="${(i * gw + gw / 2).toFixed(1)}" y="${H + 16}" text-anchor="middle">${MONTHS[+d.k.slice(5) - 1].slice(0, 3)}</text>`;
+  }).join('');
+  const pts = data.map((d, i) => d.debt == null ? null : [i * gw + gw / 2, y(Math.max(0, d.debt)), d.debt]).filter(Boolean);
+  const line = pts.length ? `<polyline points="${pts.map(p => p[0].toFixed(1) + ',' + p[1].toFixed(1)).join(' ')}" fill="none" stroke="#ffb454" stroke-width="2" stroke-dasharray="5 4"/>` +
+    pts.map(p => `<circle cx="${p[0].toFixed(1)}" cy="${p[1].toFixed(1)}" r="3.5" fill="#ffb454"/><text x="${p[0].toFixed(1)}" y="${Math.max(9, p[1] - 7).toFixed(1)}" text-anchor="middle" class="dlab">${usd0(Math.max(0, p[2]))}</text>`).join('') : '';
+  const tot = data.reduce((a, d) => ({inc: a.inc + d.inc, exp: a.exp + d.exp, pay: a.pay + d.pay}), {inc: 0, exp: 0, pay: 0});
+  return `<h3>По месяцам</h3>
+    <div class="card mchart">
+      <svg viewBox="0 0 ${W} ${H + 22}" class="chart" role="img" aria-label="Доходы, расходы, погашение кредита и долг по месяцам, в долларах">${bars}${line}</svg>
+      <div class="mlegend"><span><i style="background:var(--green)"></i>Доходы ${usd0(tot.inc)}</span><span><i style="background:var(--red)"></i>Расходы ${usd0(tot.exp)}</span><span><i style="background:#ffb454"></i>Погашение ${usd0(tot.pay)}</span>${pts.length ? '<span><i class="dash"></i>Долг</span>' : ''}</div>
+    </div>`;
 }
 function saveDebt(){
   const v = parseFloat((document.getElementById('f-debt').value || '').replace(/\s/g, '').replace(',', '.'));
   const now = new Date();
   st.debt = v > 0 ? {amount: v, date: todayISO(), time: `${pad(now.getHours())}:${pad(now.getMinutes())}`, afterId: idc} : null;
+  /* История сумм долга — для линии на графике «По месяцам» */
+  /* за один день хранится только последняя сумма — пробные цифры не копятся */
+  if (st.debt) { st.debtLog = (st.debtLog || []).filter(e => e.date !== st.debt.date).concat([st.debt]); }
   if (st.debt) st.debtOff = false;
   closeSheet(); render();
 }
@@ -1051,15 +1106,15 @@ function repCal(list){
   const days = new Date(y,m,0).getDate();
   const sums = {};
   list.forEach(o => {
-    const s = sums[o.date] = sums[o.date] || {e: 0, i: 0};
-    if (o.type === 'expense') s.e += o.usd; else s.i += o.usd;
+    const s = sums[o.date] = sums[o.date] || {e: 0, i: 0, c: 0};
+    if (isCreditOp(o)) s.c += o.usd; else if (o.type === 'expense') s.e += o.usd; else s.i += o.usd;
   });
   const cells = ['Пн','Вт','Ср','Чт','Пт','Сб','Вс'].map(w => `<span class="wd">${w}</span>`);
   for (let i = 0; i < first; i++) cells.push('<span></span>');
   for (let d = 1; d <= days; d++) {
     const key = `${y}-${pad(m)}-${pad(d)}`;
     const s = sums[key];
-    cells.push(`<button data-act="repDay" data-v="${key}"${key === todayISO() ? ' class="today"' : ''} aria-current="${key === st.date && st.mode === 'day'}"><span class="dnum">${d}</span>${s && s.e ? `<em class="neg">−${Math.round(s.e)} $</em>` : ''}${s && s.i ? `<em class="pos">+${Math.round(s.i)} $</em>` : ''}</button>`);
+    cells.push(`<button data-act="repDay" data-v="${key}"${key === todayISO() ? ' class="today"' : ''} aria-current="${key === st.date && st.mode === 'day'}"><span class="dnum">${d}</span>${s && s.e ? `<em class="neg">−${Math.round(s.e)} $</em>` : ''}${s && s.i ? `<em class="pos">+${Math.round(s.i)} $</em>` : ''}${s && s.c ? `<em class="crd">−${Math.round(s.c)} $</em>` : ''}</button>`);
   }
   return `<div class="rcal">
     <div class="rcal-head"><button class="nav" data-act="repCalStep" data-v="-1" aria-label="Месяц назад">‹</button><span>${MONTHS[m-1]} ${y}</span><button class="nav" data-act="repCalStep" data-v="1" aria-label="Месяц вперёд">›</button></div>
@@ -1090,6 +1145,7 @@ function reportsView(listAll){
     ${credCard}
     <h3>По категориям</h3>
     ${rows.html}
+    ${monthsChart()}
     <h3>Экспорт</h3>
     <div class="card list">
       <button class="op" data-act="exportPdf"><span class="op-main"><b>Скачать PDF</b><small>Презентация: итоги, на что ушло, выводы. Период выбираете сами</small></span></button>
@@ -1767,7 +1823,7 @@ function exportReport(kind){
   const sign = o => o.type === 'income' ? '+' : '−';
   if (kind === 'xlsx') {
     const header = ['Дата', 'Тип', 'Категория', 'Тег', 'Сумма, $', 'Сумма в валюте', 'Валюта', 'Заметка', 'Фото'];
-    const rows = list.map(o => [fmtDate(o.date), o.type === 'income' ? 'Доход' : 'Расход', catOf(o.catId).name,
+    const rows = list.map(o => [fmtDate(o.date), o.type === 'income' ? 'Доход' : isCreditOp(o) ? 'Погашение кредита' : 'Расход', catOf(o.catId).name,
       tagOf(o.tagId)?.name || '', o.usd, o.amount, o.cur, o.note || '', (o.photos || []).length]);
     download(xlsxBlob(header, rows, [4, 5, 8]), fileBase + '.xlsx');
     return;
@@ -2003,15 +2059,18 @@ function pdfBars(list, from, to){
 }
 function pdfDeck(from, to, list){
   const label = pdfLabel(from, to);
-  const inc = sumUsd(list, 'income'), exp = sumUsd(list, 'expense'), bal = inc - exp;
+  /* Погашение кредита — не расход: считается отдельно */
+  const cred = list.filter(isCreditOp).reduce((a,o) => a + o.usd, 0);
+  const lx = list.filter(o => !isCreditOp(o));
+  const inc = sumUsd(list, 'income'), exp = sumUsd(lx, 'expense'), bal = inc - exp;
   const days = daysBetween(from, to);
-  const ex = groupBy(list, 'expense'), ic = groupBy(list, 'income');
+  const ex = groupBy(lx, 'expense'), ic = groupBy(list, 'income');
   const prevTo = addDays(from, -1), prevFrom = addDays(from, -days);
-  const prev = OPS.filter(o => o.date >= prevFrom && o.date <= prevTo);
+  const prev = OPS.filter(o => o.date >= prevFrom && o.date <= prevTo && !isCreditOp(o));
   const pExp = sumUsd(prev, 'expense');
   const pct = (a, b) => b ? Math.round(a / b * 100) : 0;
-  const bars = pdfBars(list, from, to);
-  const big = list.filter(o => o.type === 'expense').sort((a, b) => b.usd - a.usd).slice(0, 8);
+  const bars = pdfBars(lx, from, to);
+  const big = lx.filter(o => o.type === 'expense').sort((a, b) => b.usd - a.usd).slice(0, 8);
   const sign = o => o.type === 'income' ? '+' : '−';
   const fileBase = `Финансы_${label.replace(/\s+/g, '_')}`;
   const slide = (title, body, kicker = '') => `<section class="slide"><div class="kicker">${kicker || esc(label)}</div><h2>${title}</h2>${body}<div class="foot">Финансы · ${esc(label)}</div></section>`;
@@ -2024,6 +2083,7 @@ function pdfDeck(from, to, list){
   if (bars.peakSum) notes.push(`Самый дорогой ${bars.byDay ? 'день' : 'месяц'} — ${bars.byDay ? longDate(bars.peak) : MONTHS[+bars.peak.slice(5) - 1] + ' ' + bars.peak.slice(0,4)}: ${usd0(bars.peakSum)}.`);
   if (big[0]) notes.push(`Самая крупная трата — ${usd0(big[0].usd)} (${esc(catOf(big[0].catId).name)}${big[0].note ? ', ' + esc(big[0].note) : ''}).`);
   if (pExp) { const d = pct(exp - pExp, pExp); notes.push(`По сравнению с прошлым таким же периодом (${pdfLabel(prevFrom, prevTo)}) расходы ${d > 0 ? `<b class="neg">выросли на ${d}%</b>` : d < 0 ? `<b class="pos">снизились на ${-d}%</b>` : 'не изменились'}.`); }
+  if (cred) notes.push(`На погашение кредита отправлено <b>${usd0(cred)}</b>. Это не расход: в расходы и баланс не входит.`);
   if (inc) notes.push(`Доходы ${usd0(inc)}; ${bal >= 0 ? `отложить можно было <b class="pos">${usd0(bal)}</b> (${pct(bal, inc)}% дохода)` : `расходы больше доходов на <b class="neg">${usd0(-bal)}</b>`}.`);
 
   const legend = rows => rows.map(r => `<div class="lg"><i style="background:${r.color}"></i><span>${esc(r.name)}</span><em>${pct(r.total, rows.reduce((a, x) => a + x.total, 0))}%</em><b>${usd(r.total)}</b></div>`).join('');
@@ -2081,6 +2141,7 @@ function pdfDeck(from, to, list){
         <div class="kpi"><small>Расходы</small><b class="neg">${usd0(exp)}</b></div>
         <div class="kpi"><small>Баланс</small><b class="${bal < 0 ? 'neg' : 'pos'}">${bal < 0 ? '−' : ''}${usd0(Math.abs(bal))}</b></div>
       </div>
+      ${cred ? `<p class="meta" style="font-size:16px;color:#ffd08a">Погашение кредита: ${usd0(cred)}</p>` : ''}
       <p class="meta">${list.length} операций · ${days} ${days % 10 === 1 && days % 100 !== 11 ? 'день' : days % 10 >= 2 && days % 10 <= 4 && (days % 100 < 10 || days % 100 >= 20) ? 'дня' : 'дней'} · все суммы в долларах</p>
       <div class="foot">Финансы · ${new Date().toLocaleDateString('ru-RU')}</div>
     </section>
@@ -2097,7 +2158,7 @@ function pdfDeck(from, to, list){
 }
 
 function backupJson(){
-  const data = {CAT, TAGS, CUR, OPS, budgets: st.budgets, debt: st.debt || null, debtOff: !!st.debtOff, showBudgets: st.showBudgets};
+  const data = {CAT, TAGS, CUR, OPS, budgets: st.budgets, debt: st.debt || null, debtLog: st.debtLog || [], debtOff: !!st.debtOff, showBudgets: st.showBudgets};
   download(new Blob([JSON.stringify(data, null, 2)], {type: 'application/json'}), `finance-backup-${new Date().toISOString().slice(0, 10)}.json`);
 }
 function restoreJson(f){
@@ -2107,7 +2168,7 @@ function restoreJson(f){
       const d = JSON.parse(r.result);
       if (!Array.isArray(d.CAT) || !Array.isArray(d.OPS)) throw new Error('bad');
       CAT = d.CAT; TAGS = d.TAGS || []; CUR = d.CUR || CUR; OPS = d.OPS;
-      st.budgets = d.budgets || {}; st.debt = d.debt || null; st.debtOff = !!d.debtOff; st.showBudgets = d.showBudgets !== false;
+      st.budgets = d.budgets || {}; st.debt = d.debt || null; st.debtLog = d.debtLog || (d.debt ? [d.debt] : []); st.debtOff = !!d.debtOff; st.showBudgets = d.showBudgets !== false;
       render();
       alert('Данные загружены. Фото из резервной копии не входят: они хранятся только на том телефоне, где были добавлены.');
     } catch (e) { alert('Этот файл не похож на резервную копию'); }
@@ -2184,6 +2245,7 @@ const H = {
   saveOp, delOp, delPhoto, viewPhoto, closePhoto,
   openBudgets(){ drawBudgets(); },
   openDebt(){ drawDebt(); }, saveDebt, clearDebt(){ st.debt = null; st.debtOff = true; closeSheet(); render(); },
+  clearDebtLog(){ st.debtLog = st.debt ? [st.debt] : []; closeSheet(); render(); },
   copyBudgets, saveBudgets,
   toggleBud(){ st.showBudgets = !st.showBudgets; render(); },
   togglePulse(){ pulseOn = !pulseOn; try { localStorage.setItem('finance-pulse', pulseOn ? 'on' : 'off'); } catch (e) {} render(); },
@@ -2253,7 +2315,7 @@ document.addEventListener('change', e => {
 const STORE_KEY = 'finance-app-v2';
 function saveState(){
   try {
-    localStorage.setItem(STORE_KEY, JSON.stringify({CAT, TAGS, CUR, OPS, budgets: st.budgets, debt: st.debt || null, debtOff: !!st.debtOff, showBudgets: st.showBudgets, defCur: st.defCur, idc, ratesDate: RATES_DATE, ratesAll: RATES_ALL}));
+    localStorage.setItem(STORE_KEY, JSON.stringify({CAT, TAGS, CUR, OPS, budgets: st.budgets, debt: st.debt || null, debtLog: st.debtLog || [], debtOff: !!st.debtOff, showBudgets: st.showBudgets, defCur: st.defCur, idc, ratesDate: RATES_DATE, ratesAll: RATES_ALL}));
   } catch (e) { /* места нет: данные останутся до закрытия приложения */ }
 }
 function loadState(){
@@ -2261,7 +2323,7 @@ function loadState(){
   try { d = JSON.parse(localStorage.getItem(STORE_KEY)); } catch (e) {}
   if (!d) return;
   CAT = d.CAT; TAGS = d.TAGS; CUR = d.CUR; OPS = d.OPS;
-  st.budgets = d.budgets; st.debt = d.debt || null; st.debtOff = !!d.debtOff; st.showBudgets = d.showBudgets; st.defCur = d.defCur || 'USD'; RATES_DATE = d.ratesDate || null; RATES_ALL = d.ratesAll || {};
+  st.budgets = d.budgets; st.debt = d.debt || null; st.debtLog = d.debtLog || (d.debt ? [d.debt] : []); st.debtOff = !!d.debtOff; st.showBudgets = d.showBudgets; st.defCur = d.defCur || 'USD'; RATES_DATE = d.ratesDate || null; RATES_ALL = d.ratesAll || {};
   idc = Math.max(idc, d.idc || 0, ...OPS.map(o => o.id).filter(n => typeof n === 'number'));
 }
 loadState();
