@@ -304,7 +304,7 @@ main{padding-top:calc(env(safe-area-inset-top,0px) + 56px) !important}
 </div>
 
 <script>
-const APP_VERSION = '1.35 · 26.11.2026';
+const APP_VERSION = '1.36 · 26.11.2026';
 const MONTHS = ['Январь','Февраль','Март','Апрель','Май','Июнь','Июль','Август','Сентябрь','Октябрь','Ноябрь','Декабрь'];
 const MONTHS_GEN = ['января','февраля','марта','апреля','мая','июня','июля','августа','сентября','октября','ноября','декабря'];
 const pad = n => String(n).padStart(2,'0');
@@ -820,7 +820,7 @@ function debtLeft(){
 function debtCard(){
   const d = debtLeft();
   if (!d) return !st.debtOff && OPS.some(isCreditOp) ? `<button class="card debt-card add" data-act="openDebt">＋ Указать сумму долга по кредиту</button>` : '';
-  return `<button class="card debt-card" data-act="openDebt"><small>Долг по кредиту</small><b>${d.left > 0 ? usd0(d.left) : 'Погашен 🎉'}</b><small>из ${usd0(st.debt.amount)} на ${fmtDate(st.debt.date)}${d.paid > 0 ? ` · погашено ${usd0(d.paid)}` : ''}</small></button>`;
+  return `<button class="card debt-card" data-act="openDebt"><small>Долг по кредиту</small><b>${d.left > 0 ? usd0(d.left) : 'Погашен 🎉'}</b><small>${d.paid > 0 ? `вписано ${usd0(st.debt.amount)} · погашено с тех пор ${usd0(d.paid)}<br>` : ''}обновлено ${fmtDate(st.debt.date)}${st.debt.time ? ' в ' + st.debt.time : ''}</small></button>`;
 }
 function drawDebt(){
   openSheet(`
@@ -836,7 +836,8 @@ function drawDebt(){
 }
 function saveDebt(){
   const v = parseFloat((document.getElementById('f-debt').value || '').replace(/\s/g, '').replace(',', '.'));
-  st.debt = v > 0 ? {amount: v, date: todayISO(), afterId: idc} : null;
+  const now = new Date();
+  st.debt = v > 0 ? {amount: v, date: todayISO(), time: `${pad(now.getHours())}:${pad(now.getMinutes())}`, afterId: idc} : null;
   if (st.debt) st.debtOff = false;
   closeSheet(); render();
 }
@@ -865,7 +866,7 @@ function homeView(list){
     <div class="card center balance"><small>Баланс</small><b class="${bal < 0 ? 'neg' : ''}">${bal < 0 ? '−' : ''}${usd0(Math.abs(bal))}</b></div>
     <div class="row2">
       <div class="card"><small>Доходы</small><b class="pos">${usd0(inc)}</b></div>
-      <div class="card"><small>Расходы</small><b class="neg">${usd0(exp - cred)}</b>${cred > 0 ? `<div class="credit"><small>Кредит</small><b>${usd0(cred)}</b></div>` : ''}</div>
+      <div class="card"><small>Расходы</small><b class="neg">${usd0(exp - cred)}</b>${cred > 0 ? `<div class="credit"><small>Погашение кредита</small><b>${usd0(cred)}</b></div>` : ''}</div>
     </div>
     ${debtCard()}
     <h3 class="center">На что ушло</h3>
@@ -1094,7 +1095,7 @@ function reportsView(listAll){
       <button class="op" data-act="exportPdf"><span class="op-main"><b>Скачать PDF</b><small>Презентация: итоги, на что ушло, выводы. Период выбираете сами</small></span></button>
       <button class="op" data-act="exportXlsx"><span class="op-main"><b>Скачать Excel (.xlsx)</b><small>Все операции таблицей, удобно для нейросети и своих расчётов</small></span></button>
     </div>
-    <p class="muted center" style="font-size:13px">Доходов за период: ${usd(inc)} · Расходов: ${usd(exp)}${cred > 0 ? ` · Кредит: ${usd(cred)}` : ''}</p>`;
+    <p class="muted center" style="font-size:13px">Доходов за период: ${usd(inc)} · Расходов: ${usd(exp)}${cred > 0 ? ` · Погашение кредита: ${usd(cred)}` : ''}</p>`;
 }
 
 function chartSVG(){
