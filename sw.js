@@ -1,5 +1,5 @@
 // Офлайн-режим приложения. При изменении иконок или манифеста меняйте версию CACHE.
-const CACHE = 'finance-v31';
+const CACHE = 'finance-v32';
 const ASSETS = [
   './',
   './index.html',
