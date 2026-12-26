@@ -359,13 +359,17 @@ h3{font-size:20px;font-weight:700;color:var(--text);text-transform:none;letter-s
 /* Кнопки и нижние окна */
 .btn{border-radius:14px}
 .btn.wide{padding:16px;border-radius:16px;font-size:16px}
-/* Нижняя панель — стеклянная капсула над краем экрана, как в «Кино» */
-.tabs{left:16px;right:16px;bottom:max(14px,calc(env(safe-area-inset-bottom,0px) - 8px));height:64px;padding:5px;align-items:stretch;border:1px solid rgba(255,255,255,.1);border-radius:32px;background:rgba(28,31,41,.76) !important;-webkit-backdrop-filter:blur(24px) saturate(1.6) !important;backdrop-filter:blur(24px) saturate(1.6) !important;box-shadow:0 12px 34px rgba(0,0,0,.5)}
-.tabs button{justify-content:center;gap:3px;border-radius:27px;min-width:0}
+/* Нижняя панель — две стеклянные капсулы, между ними отдельно «плюс» */
+.tabs{left:16px;right:16px;bottom:max(14px,calc(env(safe-area-inset-bottom,0px) - 8px));height:64px;padding:0;display:grid;grid-template-columns:1fr 1fr 80px 1fr 1fr;align-items:stretch;border:0;border-radius:0;box-shadow:none;background:none !important;-webkit-backdrop-filter:none !important;backdrop-filter:none !important;pointer-events:none}
+.tabs::before,.tabs::after{content:'';position:absolute;top:0;bottom:0;width:calc(50% - 40px);z-index:-1;border:1px solid rgba(255,255,255,.1);border-radius:32px;background:rgba(28,31,41,.76);-webkit-backdrop-filter:blur(24px) saturate(1.6);backdrop-filter:blur(24px) saturate(1.6);box-shadow:0 12px 34px rgba(0,0,0,.5);pointer-events:auto}
+.tabs::before{left:0}.tabs::after{right:0}
+.tabs button{justify-content:center;gap:3px;border-radius:27px;min-width:0;margin:5px 2px;pointer-events:auto}
+.tabs button:first-child{margin-left:5px}.tabs button:last-child{margin-right:5px}
 .tabs button small{font-size:10.5px;letter-spacing:0;font-weight:500}
 .tabs button[aria-current="page"]{background:rgba(255,255,255,.1)}
 .tabs button[aria-current="page"],.tabs button[aria-current="page"] small{color:var(--accent)}
-.tabs .fab{flex:0 0 52px;width:52px;height:52px;align-self:center;margin:0 3px;border-radius:50%;background:linear-gradient(150deg,#a5b3ff,#6d82f5);box-shadow:0 6px 18px rgba(109,130,245,.42),inset 0 1px 0 rgba(255,255,255,.35)}
+.tabs .fab{width:62px;height:62px;margin:0;align-self:center;justify-self:center;border-radius:50%;background:linear-gradient(150deg,#a5b3ff,#6d82f5);box-shadow:0 8px 22px rgba(109,130,245,.42),inset 0 1px 0 rgba(255,255,255,.35)}
+.tabs .fab svg{width:27px;height:27px;stroke-width:2.7}
 body::after{content:'';position:fixed;left:0;right:0;bottom:0;height:calc(env(safe-area-inset-bottom,0px) + 90px);z-index:9;pointer-events:none;background:linear-gradient(transparent,rgba(8,8,11,.85))}
 .sheet{background:rgba(0,0,0,.55);-webkit-backdrop-filter:blur(5px);backdrop-filter:blur(5px)}
 .panel{background:#14161e;border-radius:28px 28px 0 0;padding-top:10px}
@@ -408,7 +412,7 @@ input,select{border-color:transparent;background:var(--chip);border-radius:14px}
 </div>
 
 <script>
-const APP_VERSION = '1.38 · 26.12.2026';
+const APP_VERSION = '1.39 · 27.12.2026';
 const MONTHS = ['Январь','Февраль','Март','Апрель','Май','Июнь','Июль','Август','Сентябрь','Октябрь','Ноябрь','Декабрь'];
 const MONTHS_GEN = ['января','февраля','марта','апреля','мая','июня','июля','августа','сентября','октября','ноября','декабря'];
 const pad = n => String(n).padStart(2,'0');
@@ -865,7 +869,6 @@ const st = {
   repCatF: [],         // выбранные категории для фильтра отчёта
   catFTarget: 'ops',          // выбранные категории для фильтра операций
   opTagF: [],          // выбранные теги для фильтра операций
-  repCal: todayISO().slice(0, 7),   // месяц календаря в отчёте
   repSel: null,        // категория, выбранная кликом по кругу
   showBudgets: true,   // переключатель «Показывать бюджеты» в настройках
   budgets: {},
@@ -1205,7 +1208,7 @@ function toast(msg){
 
 /* Календарь месяца в отчёте: в каждом дне расходы (красным) и доходы (зелёным) */
 function repCal(list){
-  const [y,m] = st.repCal.split('-').map(Number);
+  const [y,m] = st.month.split('-').map(Number);
   const first = (new Date(y,m-1,1).getDay() + 6) % 7;
   const days = new Date(y,m,0).getDate();
   const sums = {};
@@ -2281,6 +2284,8 @@ function restoreJson(f){
 }
 
 /* ---------- Нажатия и ввод ---------- */
+/* Выбранный месяц: в текущем день — сегодня, в другом — первое число (эта дата стоит в новой операции) */
+function setMonth(ym){ st.month = ym; st.date = ym === todayISO().slice(0,7) ? todayISO() : ym + '-01'; }
 const H = {
   tab(el){ if (el.dataset.v === 'settings' && st.view !== 'settings') st.backView = st.view; st.view = el.dataset.v; render(); window.scrollTo(0,0); },
   mode(el){
@@ -2306,7 +2311,7 @@ const H = {
   pickDay(el){ st.date = el.dataset.v; closeSheet(); render(); },
   openSheet(el){ if (el.dataset.v === 'month') { st.pickYear = +st.month.slice(0,4); drawMonthSheet(); } else drawYearSheet(); },
   yearStep(el){ st.pickYear += Number(el.dataset.v); drawMonthSheet(); },
-  pickMonth(el){ st.month = el.dataset.v; st.date = st.month + '-01'; closeSheet(); render(); },
+  pickMonth(el){ setMonth(el.dataset.v); closeSheet(); render(); },
   pickYear(el){ st.year = Number(el.dataset.v); closeSheet(); render(); },
   opFilter(el){ st.opFilter = el.dataset.v; render(); },
   opSort(el){ st.opSort = el.dataset.v; render(); },
@@ -2354,11 +2359,13 @@ const H = {
   toggleBud(){ st.showBudgets = !st.showBudgets; render(); },
   togglePulse(){ pulseOn = !pulseOn; try { localStorage.setItem('finance-pulse', pulseOn ? 'on' : 'off'); } catch (e) {} render(); },
   donutSeg(el){ const id = el.dataset.v; st.repSel = !id || st.repSel === id ? null : id; render(); },
+  /* Стрелки календаря меняют месяц всего экрана; сам календарь остаётся под пальцем */
   repCalStep(el){
-    const [y,m] = st.repCal.split('-').map(Number);
-    const t = new Date(y, m - 1 + Number(el.dataset.v), 1);
-    st.repCal = `${t.getFullYear()}-${pad(t.getMonth()+1)}`;
+    const top = () => document.querySelector('.rcal')?.getBoundingClientRect().top ?? 0;
+    const [y,m] = st.month.split('-').map(Number), t = new Date(y, m - 1 + Number(el.dataset.v), 1), was = top();
+    setMonth(`${t.getFullYear()}-${pad(t.getMonth()+1)}`);
     render();
+    window.scrollBy(0, top() - was);
   },
   repDay(el){ st.date = el.dataset.v; st.mode = 'day'; render(); },
   addCat(){ drawCat(null); },
