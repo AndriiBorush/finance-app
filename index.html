@@ -366,7 +366,11 @@ h3{font-size:20px;font-weight:700;color:var(--text);text-transform:none;letter-s
 .tabs button{justify-content:center;gap:3px;border-radius:27px;min-width:0;margin:5px 2px;pointer-events:auto}
 .tabs button:first-child{margin-left:5px}.tabs button:last-child{margin-right:5px}
 .tabs button small{font-size:10.5px;letter-spacing:0;font-weight:500}
-.tabs button[aria-current="page"]{background:rgba(255,255,255,.1)}
+.tabs button{position:relative;-webkit-tap-highlight-color:transparent}
+.tabs button[aria-current="page"] small{font-weight:600}
+/* Выбранный раздел: светящаяся полоска на краю панели и мягкий свет от неё */
+.tabs button[aria-current="page"]::before{content:'';position:absolute;top:-6px;left:50%;width:22px;height:2.5px;margin-left:-11px;border-radius:0 0 3px 3px;background:#aab8ff;box-shadow:0 0 10px 1px rgba(139,157,255,.9)}
+.tabs button[aria-current="page"]::after{content:'';position:absolute;top:-5px;left:0;right:0;height:54px;border-radius:27px 27px 0 0;background:radial-gradient(ellipse 42px 52px at 50% 0,rgba(139,157,255,.34),transparent);pointer-events:none}
 .tabs button[aria-current="page"],.tabs button[aria-current="page"] small{color:var(--accent)}
 .tabs .fab{width:62px;height:62px;margin:0;align-self:center;justify-self:center;border-radius:50%;background:linear-gradient(150deg,#a5b3ff,#6d82f5);box-shadow:0 8px 22px rgba(109,130,245,.42),inset 0 1px 0 rgba(255,255,255,.35)}
 .tabs .fab svg{width:27px;height:27px;stroke-width:2.7}
@@ -380,6 +384,10 @@ body::after{content:'';position:fixed;left:0;right:0;bottom:0;height:calc(env(sa
 .daterow{border-radius:16px}
 input,select{border-color:transparent;background:var(--chip);border-radius:14px}
 .cur-pill{background:var(--chip)}
+/* Короткая нижняя панель: только «Главная», «плюс» и «Отчёты» */
+body[data-tabs="short"] .tabs{grid-template-columns:1fr 80px 1fr}
+body[data-tabs="short"] .tabs [data-v="ops"],body[data-tabs="short"] .tabs [data-v="cats"]{display:none}
+body[data-tabs="short"] .tabs button:not(.fab){margin:5px}
 </style>
 </head>
 <body>
@@ -412,7 +420,7 @@ input,select{border-color:transparent;background:var(--chip);border-radius:14px}
 </div>
 
 <script>
-const APP_VERSION = '1.39 · 27.12.2026';
+const APP_VERSION = '1.40 · 27.12.2026';
 const MONTHS = ['Январь','Февраль','Март','Апрель','Май','Июнь','Июль','Август','Сентябрь','Октябрь','Ноябрь','Декабрь'];
 const MONTHS_GEN = ['января','февраля','марта','апреля','мая','июня','июля','августа','сентября','октября','ноября','декабря'];
 const pad = n => String(n).padStart(2,'0');
@@ -870,6 +878,8 @@ const st = {
   catFTarget: 'ops',          // выбранные категории для фильтра операций
   opTagF: [],          // выбранные теги для фильтра операций
   repSel: null,        // категория, выбранная кликом по кругу
+  shortTabs: false,    // «Короткая нижняя панель»: без «Операций» и «Категорий»
+  hideCredit: false,   // «Скрыть кредит»: только вид, данные и расчёты те же
   showBudgets: true,   // переключатель «Показывать бюджеты» в настройках
   budgets: {},
   tagFTarget: 'reports',
@@ -932,6 +942,7 @@ function debtLeft(){
   return {left: st.debt.amount - paid, paid};
 }
 function debtCard(){
+  if (st.hideCredit) return '';
   const d = debtLeft();
   if (!d) return !st.debtOff && OPS.some(isCreditOp) ? `<button class="card debt-card add" data-act="openDebt">＋ Указать сумму долга по кредиту</button>` : '';
   return `<button class="card debt-card" data-act="openDebt"><small>Долг по кредиту</small><b>${d.left > 0 ? usd0(d.left) : 'Погашен 🎉'}</b><small>${d.paid > 0 ? `вписано ${usd0(st.debt.amount)} · погашено с тех пор ${usd0(d.paid)}<br>` : ''}обновлено ${fmtDate(st.debt.date)}${st.debt.time ? ' в ' + st.debt.time : ''}</small></button>`;
@@ -970,6 +981,7 @@ function monthsChart(){
     const pay = l.filter(isCreditOp).reduce((a,o) => a + o.usd, 0);
     const [y, m] = k.split('-').map(Number);
     const end = `${k}-${pad(new Date(y, m, 0).getDate())}`;
+    if (st.hideCredit) return {k, inc: sumUsd(l, 'income'), exp: sumUsd(l, 'expense') - pay, pay: 0, debt: null};
     return {k, inc: sumUsd(l, 'income'), exp: sumUsd(l, 'expense') - pay, pay, debt: end <= todayISO() || k === todayISO().slice(0,7) ? debtAt(end > todayISO() ? todayISO() : end) : null};
   });
   if (!data.some(d => d.inc || d.exp || d.pay || d.debt != null)) return '';
@@ -988,8 +1000,8 @@ function monthsChart(){
   const tot = data.reduce((a, d) => ({inc: a.inc + d.inc, exp: a.exp + d.exp, pay: a.pay + d.pay}), {inc: 0, exp: 0, pay: 0});
   return `<h3>По месяцам</h3>
     <div class="card mchart">
-      <svg viewBox="0 0 ${W} ${H + 22}" class="chart" role="img" aria-label="Доходы, расходы, погашение кредита и долг по месяцам, в долларах">${bars}${line}</svg>
-      <div class="mlegend"><span><i style="background:var(--green)"></i>Доходы ${usd0(tot.inc)}</span><span><i style="background:var(--red)"></i>Расходы ${usd0(tot.exp)}</span><span><i style="background:#ffb454"></i>Погашение ${usd0(tot.pay)}</span>${pts.length ? '<span><i class="dash"></i>Долг</span>' : ''}</div>
+      <svg viewBox="0 0 ${W} ${H + 22}" class="chart" role="img" aria-label="${st.hideCredit ? 'Доходы и расходы' : 'Доходы, расходы, погашение кредита и долг'} по месяцам, в долларах">${bars}${line}</svg>
+      <div class="mlegend"><span><i style="background:var(--green)"></i>Доходы ${usd0(tot.inc)}</span><span><i style="background:var(--red)"></i>Расходы ${usd0(tot.exp)}</span>${st.hideCredit ? '' : `<span><i style="background:#ffb454"></i>Погашение ${usd0(tot.pay)}</span>`}${pts.length ? '<span><i class="dash"></i>Долг</span>' : ''}</div>
     </div>`;
 }
 function saveDebt(){
@@ -1022,13 +1034,13 @@ function homeView(list){
   const exp = sumUsd(list, 'expense');
   /* Погашение кредита — не трата, в баланс не входит */
   const bal = inc - (exp - cred);
-  const top = catRows(list, 'expense', false, true);
+  const top = catRows(st.hideCredit ? list.filter(o => !isCreditOp(o)) : list, 'expense', false, true);
   return `${periodBlock(true)}
     <div class="home-body${st.slideDir ? ' from-' + st.slideDir : ''}">
     <div class="card center balance"><small>Баланс</small><b class="${bal < 0 ? 'neg' : ''}">${bal < 0 ? '−' : ''}${usd0(Math.abs(bal))}</b></div>
     <div class="row2">
       <div class="card"><small><i class="ar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M6 11l6-6 6 6"/></svg></i>Доходы</small><b class="pos">${usd0(inc)}</b></div>
-      <div class="card"><small><i class="ar dn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M6 13l6 6 6-6"/></svg></i>Расходы</small><b class="neg">${usd0(exp - cred)}</b>${cred > 0 ? `<div class="credit"><small>Погашение кредита</small><b>${usd0(cred)}</b></div>` : ''}</div>
+      <div class="card"><small><i class="ar dn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M6 13l6 6 6-6"/></svg></i>Расходы</small><b class="neg">${usd0(exp - cred)}</b>${cred > 0 && !st.hideCredit ? `<div class="credit"><small>Погашение кредита</small><b>${usd0(cred)}</b></div>` : ''}</div>
     </div>
     ${debtCard()}
     <h3 class="center">На что ушло</h3>
@@ -1050,7 +1062,7 @@ function opsGroups(items){
 /* Окно с операциями одной категории за выбранный период (с главной) */
 function drawCatOps(catId){
   const c = catOf(catId);
-  const items = OPS.filter(inPeriod).filter(o => o.catId === catId);
+  const items = OPS.filter(inPeriod).filter(o => o.catId === catId && !(st.hideCredit && isCreditOp(o)));
   openSheet(`
     <div class="sheet-head">
       <button class="btn ghost" data-act="closeSheet">Закрыть</button>
@@ -1214,7 +1226,7 @@ function repCal(list){
   const sums = {};
   list.forEach(o => {
     const s = sums[o.date] = sums[o.date] || {e: 0, i: 0, c: 0};
-    if (isCreditOp(o)) s.c += o.usd; else if (o.type === 'expense') s.e += o.usd; else s.i += o.usd;
+    if (isCreditOp(o)) s.c += st.hideCredit ? 0 : o.usd; else if (o.type === 'expense') s.e += o.usd; else s.i += o.usd;
   });
   const cells = ['Пн','Вт','Ср','Чт','Пт','Сб','Вс'].map(w => `<span class="wd">${w}</span>`);
   for (let i = 0; i < first; i++) cells.push('<span></span>');
@@ -1237,7 +1249,7 @@ function reportsView(listAll){
   const rows = catRows(list.filter(o => !isCreditOp(o)), st.repType, true);
   const inc = sumUsd(list, 'income');
   const exp = sumUsd(list, 'expense') - cred;
-  const credCard = st.repType === 'expense' && cred > 0 ? `<div class="card credit-card"><small>Погашение кредита — не входит в расходы</small><b>${usd(cred)}</b><small>${credOps.length} ${credOps.length === 1 ? 'перевод' : credOps.length < 5 ? 'перевода' : 'переводов'}</small></div>` : '';
+  const credCard = st.repType === 'expense' && cred > 0 && !st.hideCredit ? `<div class="card credit-card"><small>Погашение кредита — не входит в расходы</small><b>${usd(cred)}</b><small>${credOps.length} ${credOps.length === 1 ? 'перевод' : credOps.length < 5 ? 'перевода' : 'переводов'}</small></div>` : '';
   const seg = (v, l) => `<button data-act="repType" data-v="${v}" aria-pressed="${st.repType === v}">${l}</button>`;
   const fbtn = (act, label, n) => `<button class="fbtn" data-act="${act}" aria-pressed="${n > 0}">${label}${n ? ` <i>${n}</i>` : ' <small>▾</small>'}</button>`;
   const month = st.mode === 'month';
@@ -1258,7 +1270,7 @@ function reportsView(listAll){
       <button class="op" data-act="exportPdf"><span class="op-main"><b>Скачать PDF</b><small>Презентация: итоги, на что ушло, выводы. Период выбираете сами</small></span></button>
       <button class="op" data-act="exportXlsx"><span class="op-main"><b>Скачать Excel (.xlsx)</b><small>Все операции таблицей, удобно для нейросети и своих расчётов</small></span></button>
     </div>
-    <p class="muted center" style="font-size:13px">Доходов за период: ${usd(inc)} · Расходов: ${usd(exp)}${cred > 0 ? ` · Погашение кредита: ${usd(cred)}` : ''}</p>`;
+    <p class="muted center" style="font-size:13px">Доходов за период: ${usd(inc)} · Расходов: ${usd(exp)}${cred > 0 && !st.hideCredit ? ` · Погашение кредита: ${usd(cred)}` : ''}</p>`;
 }
 
 function chartSVG(){
@@ -1307,10 +1319,14 @@ function settingsView(){
       <p class="err" id="cur-err" style="margin:0 0 8px"></p>
     </div>
     <p class="muted" style="font-size:12px;margin:6px 4px 0"><span id="rates-date">Курсы обновляются сами, когда есть интернет</span> · <a href="https://www.exchangerate-api.com" target="_blank" rel="noopener" style="color:var(--accent)">Exchange Rate API</a></p>
-    <h3>Фон</h3>
+    <h3>Вид</h3>
     <div class="card list">
+      <button class="op" data-act="toggleTabs"><span class="op-main"><b>Короткая нижняя панель</b><small>Убирает «Операции» и «Категории». Они откроются отсюда, из настроек.</small></span><i class="switch" aria-pressed="${st.shortTabs}"></i></button>
+      ${st.shortTabs ? `<button class="op" data-act="tab" data-v="ops"><span class="op-main"><b>Операции</b></span><span class="op-edit">›</span></button>
+      <button class="op" data-act="tab" data-v="cats"><span class="op-main"><b>Категории</b></span><span class="op-edit">›</span></button>` : ''}
+      <button class="op" data-act="toggleCredit"><span class="op-main"><b>Скрыть кредит</b><small>Долг и погашения не видны на главной и в отчётах. Данные и расчёты не меняются.</small></span><i class="switch" aria-pressed="${st.hideCredit}"></i></button>
       <button class="op" data-act="togglePulse"><span class="op-main"><b>Пульс баланса</b><small>Фон светится красным, когда баланс в минусе, и зелёным, когда в плюсе.</small></span><i class="switch" aria-pressed="${pulseOn}"></i></button>
-      <button class="op" data-act="openDebt"><span class="op-main"><b>Долг по кредиту</b><small>${st.debt ? 'Осталось ' + usd0(Math.max(0, debtLeft().left)) + ' — изменить или убрать' : 'Вписать сумму долга и показывать её на главной'}</small></span><span class="op-edit">›</span></button>
+      <button class="op" data-act="openDebt"><span class="op-main"><b>Долг по кредиту</b><small>${st.hideCredit ? 'Скрыт. Нажмите, чтобы посмотреть или изменить' : st.debt ? 'Осталось ' + usd0(Math.max(0, debtLeft().left)) + ' — изменить или убрать' : 'Вписать сумму долга и показывать её на главной'}</small></span><span class="op-edit">›</span></button>
     </div>
     <h3>Бюджеты</h3>
     <div class="card list">
@@ -1356,6 +1372,7 @@ function render(){
   if (st.view === 'home' && (st.mode === 'year' || st.mode === 'all')) st.mode = 'month';
   const list = OPS.filter(inPeriod);
   const bal = Math.round((sumUsd(list, 'income') - sumUsd(list, 'expense') + list.filter(isCreditOp).reduce((a,o) => a + o.usd, 0)) * 100);
+  document.body.dataset.tabs = st.shortTabs ? 'short' : 'full';
   document.body.dataset.pulse = !pulseOn || bal === 0 ? 'off' : bal < 0 ? 'neg' : 'pos';
   const views = {
     home: () => homeView(list),
@@ -2265,7 +2282,7 @@ function pdfDeck(from, to, list){
 }
 
 function backupJson(){
-  const data = {CAT, TAGS, CUR, OPS, budgets: st.budgets, debt: st.debt || null, debtLog: st.debtLog || [], debtOff: !!st.debtOff, showBudgets: st.showBudgets};
+  const data = {CAT, TAGS, CUR, OPS, budgets: st.budgets, debt: st.debt || null, debtLog: st.debtLog || [], debtOff: !!st.debtOff, showBudgets: st.showBudgets, shortTabs: st.shortTabs, hideCredit: st.hideCredit};
   download(new Blob([JSON.stringify(data, null, 2)], {type: 'application/json'}), `finance-backup-${new Date().toISOString().slice(0, 10)}.json`);
 }
 function restoreJson(f){
@@ -2275,7 +2292,7 @@ function restoreJson(f){
       const d = JSON.parse(r.result);
       if (!Array.isArray(d.CAT) || !Array.isArray(d.OPS)) throw new Error('bad');
       CAT = d.CAT; TAGS = d.TAGS || []; CUR = d.CUR || CUR; OPS = d.OPS;
-      st.budgets = d.budgets || {}; st.debt = d.debt || null; st.debtLog = d.debtLog || (d.debt ? [d.debt] : []); st.debtOff = !!d.debtOff; st.showBudgets = d.showBudgets !== false;
+      st.budgets = d.budgets || {}; st.debt = d.debt || null; st.debtLog = d.debtLog || (d.debt ? [d.debt] : []); st.debtOff = !!d.debtOff; st.showBudgets = d.showBudgets !== false; st.shortTabs = !!d.shortTabs; st.hideCredit = !!d.hideCredit;
       render();
       alert('Данные загружены. Фото из резервной копии не входят: они хранятся только на том телефоне, где были добавлены.');
     } catch (e) { alert('Этот файл не похож на резервную копию'); }
@@ -2356,6 +2373,8 @@ const H = {
   openDebt(){ drawDebt(); }, saveDebt, clearDebt(){ st.debt = null; st.debtOff = true; closeSheet(); render(); },
   clearDebtLog(){ st.debtLog = st.debt ? [st.debt] : []; closeSheet(); render(); },
   copyBudgets, saveBudgets,
+  toggleTabs(){ st.shortTabs = !st.shortTabs; render(); },
+  toggleCredit(){ st.hideCredit = !st.hideCredit; render(); },
   toggleBud(){ st.showBudgets = !st.showBudgets; render(); },
   togglePulse(){ pulseOn = !pulseOn; try { localStorage.setItem('finance-pulse', pulseOn ? 'on' : 'off'); } catch (e) {} render(); },
   donutSeg(el){ const id = el.dataset.v; st.repSel = !id || st.repSel === id ? null : id; render(); },
@@ -2426,7 +2445,7 @@ document.addEventListener('change', e => {
 const STORE_KEY = 'finance-app-v2';
 function saveState(){
   try {
-    localStorage.setItem(STORE_KEY, JSON.stringify({CAT, TAGS, CUR, OPS, budgets: st.budgets, debt: st.debt || null, debtLog: st.debtLog || [], debtOff: !!st.debtOff, showBudgets: st.showBudgets, defCur: st.defCur, idc, ratesDate: RATES_DATE, ratesAll: RATES_ALL}));
+    localStorage.setItem(STORE_KEY, JSON.stringify({CAT, TAGS, CUR, OPS, budgets: st.budgets, debt: st.debt || null, debtLog: st.debtLog || [], debtOff: !!st.debtOff, showBudgets: st.showBudgets, shortTabs: st.shortTabs, hideCredit: st.hideCredit, defCur: st.defCur, idc, ratesDate: RATES_DATE, ratesAll: RATES_ALL}));
   } catch (e) { /* места нет: данные останутся до закрытия приложения */ }
 }
 function loadState(){
@@ -2434,7 +2453,7 @@ function loadState(){
   try { d = JSON.parse(localStorage.getItem(STORE_KEY)); } catch (e) {}
   if (!d) return;
   CAT = d.CAT; TAGS = d.TAGS; CUR = d.CUR; OPS = d.OPS;
-  st.budgets = d.budgets; st.debt = d.debt || null; st.debtLog = d.debtLog || (d.debt ? [d.debt] : []); st.debtOff = !!d.debtOff; st.showBudgets = d.showBudgets; st.defCur = d.defCur || 'USD'; RATES_DATE = d.ratesDate || null; RATES_ALL = d.ratesAll || {};
+  st.budgets = d.budgets; st.debt = d.debt || null; st.debtLog = d.debtLog || (d.debt ? [d.debt] : []); st.debtOff = !!d.debtOff; st.showBudgets = d.showBudgets; st.shortTabs = !!d.shortTabs; st.hideCredit = !!d.hideCredit; st.defCur = d.defCur || 'USD'; RATES_DATE = d.ratesDate || null; RATES_ALL = d.ratesAll || {};
   idc = Math.max(idc, d.idc || 0, ...OPS.map(o => o.id).filter(n => typeof n === 'number'));
 }
 loadState();
